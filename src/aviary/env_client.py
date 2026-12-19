@@ -158,7 +158,12 @@ class TaskEnvironmentClient(EnvironmentClient[TaskEnvClientState]):
 
     async def reset(self) -> tuple[list[Message], list[Tool]]:
         # defer starting to reset so we can make it async and set the state
-        env_id = await self._start_remote_env()
+        try:
+            env_id = await self._start_remote_env()
+        except CATCHABLE_REQUEST_EXCEPTIONS as e:
+            if self._catch_http_errors:
+                return [Message(content=FAILED_RESET_MESSAGE.format(error=e))], []
+            raise
         self.state = TaskEnvClientState(env_id=env_id)
 
         return await super().reset()
