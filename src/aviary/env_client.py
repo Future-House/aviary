@@ -40,6 +40,20 @@ CATCHABLE_REQUEST_EXCEPTIONS = (
 FAILED_RESET_MESSAGE = "Environment.reset() failed: {error}"
 
 
+def _failed_step(
+    action: Message, error: str
+) -> tuple[list[Message], float, bool, bool]:
+    messages: list[Message]
+    if isinstance(action, ToolRequestMessage):
+        messages = [
+            ToolResponseMessage.from_call(call, content=error)
+            for call in action.tool_calls
+        ]
+    else:
+        messages = [Message(content=error)]
+    return messages, 0.0, True, False
+
+
 class EnvironmentClient(Environment[TEnvState], ABC, Generic[TEnvState]):
     def __init__(
         self,
@@ -113,14 +127,7 @@ class EnvironmentClient(Environment[TEnvState], ABC, Generic[TEnvState]):
             messages, reward, done, truncated = response.json()
         except CATCHABLE_REQUEST_EXCEPTIONS as e:
             if self._catch_http_errors:
-                if isinstance(action, ToolRequestMessage):
-                    messages = [
-                        ToolResponseMessage.from_call(tool_call, content=repr(e))
-                        for tool_call in action.tool_calls
-                    ]
-                else:
-                    messages = [Message(content=repr(e))]
-                return messages, 0.0, True, False
+                return _failed_step(action, repr(e))
             raise
         return MessagesAdapter.validate_python(messages), reward, done, truncated
 
@@ -142,6 +149,7 @@ class TaskEnvironmentClient(EnvironmentClient[TaskEnvClientState]):
         self._idx = idx
         self._start_request_url = base_url + "/start"
         self._close_request_url = base_url + "/close"
+        self._start_error: str | None = None
 
         kwargs = {
             "reset_endpoint_url": base_url + "/reset",
@@ -162,11 +170,18 @@ class TaskEnvironmentClient(EnvironmentClient[TaskEnvClientState]):
             env_id = await self._start_remote_env()
         except CATCHABLE_REQUEST_EXCEPTIONS as e:
             if self._catch_http_errors:
-                return [Message(content=FAILED_RESET_MESSAGE.format(error=e))], []
+                self._start_error = FAILED_RESET_MESSAGE.format(error=e)
+                return [Message(content=self._start_error)], []
             raise
         self.state = TaskEnvClientState(env_id=env_id)
+        self._start_error = None
 
         return await super().reset()
+
+    async def step(self, action: Message) -> tuple[list[Message], float, bool, bool]:
+        if self._start_error is not None:
+            return _failed_step(action, self._start_error)
+        return await super().step(action)
 
     async def close(self) -> None:
         if not hasattr(self, "state"):

@@ -8,6 +8,7 @@ import uvicorn
 from aviary.dataset_server import TaskDatasetServer
 from aviary.env import Environment, EnvsTaskDataset
 from aviary.env_client import TaskEnvironmentClient
+from aviary.tools import ToolCall, ToolRequestMessage, ToolResponseMessage
 
 
 @pytest.mark.asyncio
@@ -37,6 +38,19 @@ async def test_reset_handles_remote_start_failure() -> None:
             assert "/start" in message.content
             assert not tools
             assert not hasattr(client, "state")
+
+            (failure,), reward, done, truncated = await client.step(message)
+            assert failure.content == message.content
+            assert (reward, done, truncated) == (0.0, True, False)
+
+            call = ToolCall.from_name("reset")
+            (response,), reward, done, truncated = await client.step(
+                ToolRequestMessage(tool_calls=[call])
+            )
+            assert isinstance(response, ToolResponseMessage)
+            assert response.tool_call_id == call.id
+            assert response.content == message.content
+            assert (reward, done, truncated) == (0.0, True, False)
         finally:
             server.should_exit = True
             await task
