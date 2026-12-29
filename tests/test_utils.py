@@ -353,6 +353,22 @@ class TestLitQAEvaluation:
             "Different seeding strategies should lead to different prompts"
         )
 
+    def test_question_seed_is_independent_of_python_hash(self) -> None:
+        question = "Which option is correct?"
+        options = list("abcdefgh")
+        mc_question = MultipleChoiceQuestion(
+            question=question,
+            ideal_answer="b",
+            options=options,
+            unsure_answer=None,
+            shuffle_seed=MultipleChoiceQuestion.SEED_USING_QUESTION,
+        )
+        # Python's hash(str) is salted per process. Compare with a local RNG
+        # seeded directly from the text instead of a second in-process shuffle.
+        expected = random.Random(question).sample(options, k=len(options))
+        assert mc_question.options == expected
+        assert MultipleChoiceQuestion(**mc_question.model_dump()) == mc_question
+
     def test_no_options(self) -> None:
         question, ideal, _ = self.MEANING_OF_LIFE_QUESTION_IDEAL_DISTRACTORS
         mcq = MultipleChoiceQuestion(
