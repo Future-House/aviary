@@ -377,7 +377,7 @@ class MultipleChoiceQuestion(BaseModel):
         description=(
             "Optional seed or random number generator to use in randomization of"
             " options, where seeding is not global (e.g. no `random.seed`). Optionally"
-            " pass in the string literal 'SEED_USING_QUESTION' to hash the question as"
+            " pass in the string literal 'SEED_USING_QUESTION' to use the question as"
             " the seed. If making many questions with the same count of options and"
             " sharing a seed across all instantiations, take care to either specify a"
             " different seed per question (e.g. using 'SEED_USING_QUESTION') or specify"
@@ -398,7 +398,9 @@ class MultipleChoiceQuestion(BaseModel):
                 f" {self.options}."
             )
         if self.shuffle_seed == self.SEED_USING_QUESTION:
-            self.shuffle_seed = hash(self.question)
+            # hash(str) is salted per interpreter, so workers would disagree
+            # on option letters for the same question.
+            self.shuffle_seed = random.Random(self.question)
         if self.shuffle_seed is not None:
             self.options = shuffle(self.options, seed=self.shuffle_seed)
             # Ensure deserialization doesn't re-shuffle
